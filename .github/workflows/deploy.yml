@@ -8,9 +8,8 @@ on:
 permissions:
   contents: read
 
-# Never run two FTP syncs at once — it corrupts the deploy state.
-# Queue instead of cancelling: aborting a sync mid-upload leaves partial files
-# on the server and trips Hostinger's anti-brute-force block on the runner IP.
+# Never run two syncs at once; queue instead of cancelling, so an upload is
+# never aborted halfway.
 concurrency:
   group: deploy
   cancel-in-progress: false
@@ -37,12 +36,15 @@ jobs:
       - name: Build static site
         run: npm run build
 
-      - name: Deploy to Hostinger (FTP)
-        uses: SamKirkland/FTP-Deploy-Action@v4.4.0
-        with:
-          server: ${{ secrets.FTP_SERVER }}
-          username: ${{ secrets.FTP_USERNAME }}
-          password: ${{ secrets.FTP_PASSWORD }}
-          local-dir: out/
-          # The Hostinger FTP user's home is already the site's public_html.
-          server-dir: ./
+      # Served by the host nginx on the Hostinger VPS (deploy/nginx.conf, installed by hand).
+      # VPS_SSH_KEY: a key only for this deploy, its public half in root's authorized_keys there.
+      - name: Deploy to the VPS
+        env:
+          SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "$SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          # Pinned host key (SHA256:tmqOLafs6q/547F0sI8IuEJ5sOi9bD5+BCTZGa0/1Zs).
+          echo "72.61.130.110 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEY+0iutIj7Puw2qib5Cp+RMCtbBE2vaGnlKYAko2Y5+" > ~/.ssh/known_hosts
+          rsync -az --delete --no-owner --no-group out/ root@72.61.130.110:/var/www/arnon.dev/public_html/
